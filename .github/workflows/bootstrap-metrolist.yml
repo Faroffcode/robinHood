@@ -51,8 +51,22 @@ jobs:
           git read-tree --reset -u "$UPSTREAM_SHA"
 
           # Reapply RobinHood's product identity while leaving upstream Kotlin packages intact.
-          mkdir -p androidApp/src/main/res/mipmap
+          mkdir -p androidApp/src/main/res/mipmap androidApp/src/main/res/mipmap-anydpi-v26 androidApp/src/main/res/values
           cp /tmp/robinhood-brand/robinhood_logo.png androidApp/src/main/res/mipmap/robinhood_logo.png
+          cat > androidApp/src/main/res/mipmap-anydpi-v26/robinhood_logo.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/robinhood_icon_background" />
+              <foreground android:drawable="@mipmap/robinhood_logo" />
+              <monochrome android:drawable="@mipmap/robinhood_logo" />
+          </adaptive-icon>
+          EOF
+          cat > androidApp/src/main/res/values/robinhood_colors.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="robinhood_icon_background">#101820</color>
+          </resources>
+          EOF
 
           python3 - <<'PY'
           from pathlib import Path

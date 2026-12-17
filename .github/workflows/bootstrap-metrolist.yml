@@ -1,0 +1,171 @@
+name: Bootstrap Metrolist Migration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: metrolist-bootstrap
+  cancel-in-progress: false
+
+jobs:
+  prepare-migration:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out current robinHood
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          submodules: false
+
+      - name: Fetch latest Metrolist
+        run: |
+          git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
+          git fetch upstream main
+
+      - name: Create migration branch from current robinHood
+        id: migration
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_SHA="$(git rev-parse origin/main)"
+          UPSTREAM_SHA="$(git rev-parse upstream/main)"
+          BRANCH="migration/metrolist-${GITHUB_RUN_ID}"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$BASE_SHA" >> "$GITHUB_OUTPUT"
+          echo "upstream_sha=$UPSTREAM_SHA" >> "$GITHUB_OUTPUT"
+          git switch -c "$BRANCH" "$BASE_SHA"
+
+          # Preserve RobinHood's existing app icon and brand documentation.
+          mkdir -p /tmp/robinhood-brand
+          git show "$BASE_SHA:app/src/main/res/mipmap/robinhood_logo.png" > /tmp/robinhood-brand/robinhood_logo.png
+          git show "$BASE_SHA:README.md" > /tmp/robinhood-brand/README.md
+          git show "$BASE_SHA:.github/workflows/upstream-sync.yml" > /tmp/robinhood-brand/upstream-sync.yml
+          git show "$BASE_SHA:UPSTREAM_SYNC.md" > /tmp/robinhood-brand/UPSTREAM_SYNC.md
+
+          # Replace the old project tree with the exact upstream tree.
+          git read-tree --reset -u "$UPSTREAM_SHA"
+
+          # Reapply RobinHood's product identity while leaving upstream Kotlin packages intact.
+          mkdir -p androidApp/src/main/res/mipmap
+          cp /tmp/robinhood-brand/robinhood_logo.png androidApp/src/main/res/mipmap/robinhood_logo.png
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          gradle = Path("androidApp/build.gradle.kts")
+          source = gradle.read_text()
+          source, count = re.subn(r'applicationId\s*=\s*"com\.metrolist\.music"', 'applicationId = "com.robinhood.music"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not safely identify the upstream Android applicationId.")
+          gradle.write_text(source)
+
+          settings = Path("settings.gradle.kts")
+          source = settings.read_text()
+          source, count = re.subn(r'rootProject\.name\s*=\s*"Metrolist"', 'rootProject.name = "RobinHood"', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not safely rename the Gradle root project.")
+          settings.write_text(source)
+
+          strings = Path("shared/src/commonMain/composeResources/values/strings.xml")
+          source = strings.read_text()
+          source, count = re.subn(r'(<string name="app_name"[^>]*>)Metrolist(</string>)', r'\1RobinHood\2', source, count=1)
+          if count != 1:
+              raise SystemExit("Could not safely set the RobinHood app display name.")
+          source = re.sub(r'(<string name="app_name_debug"[^>]*>)Metrolist Debug(</string>)', r'\1RobinHood Debug\2', source, count=1)
+          strings.write_text(source)
+
+          manifest = Path("androidApp/src/main/AndroidManifest.xml")
+          source = manifest.read_text()
+          source = source.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/robinhood_logo"', 1)
+          source = source.replace('android:roundIcon="@mipmap/ic_launcher"', 'android:roundIcon="@mipmap/robinhood_logo"', 1)
+          manifest.write_text(source)
+          PY
+
+          # Keep RobinHood-facing documentation and the sync automation.
+          cp /tmp/robinhood-brand/README.md README.md
+          cp /tmp/robinhood-brand/upstream-sync.yml .github/workflows/upstream-sync.yml
+          cp /tmp/robinhood-brand/UPSTREAM_SYNC.md UPSTREAM_SYNC.md
+
+          # Remove Metrolist's own app branding from the README and describe the downstream relationship.
+          cat > README.md <<'EOF'
+          <div align="center">
+
+          <img src="androidApp/src/main/res/mipmap/robinhood_logo.png" alt="RobinHood app icon" width="160" />
+
+          # RobinHood
+
+          **An open-source YouTube Music client for Android**
+
+          A music streaming app with modern playback, discovery, library management, lyrics, and customization.
+
+          [![Latest release](https://img.shields.io/github/v/release/Faroffcode/robinHood?style=for-the-badge&labelColor=0d1117)](https://github.com/Faroffcode/robinHood/releases)
+          [![License](https://img.shields.io/github/license/Faroffcode/robinHood?style=for-the-badge&labelColor=0d1117)](https://github.com/Faroffcode/robinHood/blob/main/LICENSE)
+          [![Downloads](https://img.shields.io/github/downloads/Faroffcode/robinHood/total?style=for-the-badge&labelColor=0d1117)](https://github.com/Faroffcode/robinHood/releases)
+
+          [Download latest APK](https://github.com/Faroffcode/robinHood/releases/latest)
+
+          </div>
+
+          ## About
+
+          RobinHood is an independent Android music app built on the Metrolist open-source codebase. It follows Metrolist upstream so improvements and new features can be integrated regularly, while keeping RobinHood's app name, icon, Android application ID, and release identity.
+
+          ## Upstream
+
+          Source updates are tracked from [Metrolist](https://github.com/MetrolistGroup/Metrolist). Upstream synchronization is reviewed before it is merged into RobinHood.
+
+          ## Build
+
+          This project uses the Gradle wrapper. Initialize its Git submodules, then build the Android app:
+
+          ```bash
+          git submodule update --init --recursive
+          ./gradlew :androidApp:assembleDebug
+          ```
+
+          ## License
+
+          RobinHood is distributed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+          EOF
+
+          # Make the migration commit a real two-parent merge commit, so future upstream merges work normally.
+          git add -A
+          TREE_SHA="$(git write-tree)"
+          MERGE_SHA="$(printf '%s\n' 'chore: migrate RobinHood to Metrolist upstream' | git commit-tree "$TREE_SHA" -p "$BASE_SHA" -p "$UPSTREAM_SHA")"
+          git reset --hard "$MERGE_SHA"
+
+      - name: Push migration branch
+        env:
+          BRANCH: ${{ steps.migration.outputs.branch }}
+        run: git push origin "$BRANCH"
+
+      - name: Open migration pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.migration.outputs.branch }}
+          UPSTREAM_SHA: ${{ steps.migration.outputs.upstream_sha }}
+        run: |
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "feat: migrate RobinHood to Metrolist upstream" \
+            --body "## Initial upstream migration
+
+          This PR replaces the legacy RobinHood code tree with the complete Metrolist upstream tree and establishes a two-parent merge commit, so future upstream changes can be merged normally.
+
+          Preserved/customized:
+          - RobinHood app name and display name
+          - Existing RobinHood launcher image
+          - Android application ID: `com.robinhood.music` (required for in-place updates)
+          - RobinHood repository README and upstream-sync workflow
+          - Existing GitHub repository secrets remain stored in repository settings
+
+          Upstream revision: `$UPSTREAM_SHA`
+
+          **Please review the Android build and release workflows before merging.** The previous app module was `:app`; upstream uses `:androidApp`. Signing credentials are not copied into source and must be checked against the new upstream workflow's expected secret names. Do not publish a release until the first signed APK is verified to update an existing RobinHood installation."

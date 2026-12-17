@@ -1,0 +1,73 @@
+name: Upstream Sync
+
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out robinHood
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch Metrolist upstream
+        run: |
+          git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
+          git fetch upstream main
+
+      - name: Prepare synchronization branch
+        id: branch
+        shell: bash
+        run: |
+          BRANCH="upstream-sync/${GITHUB_RUN_ID}"
+          echo "name=$BRANCH" >> "$GITHUB_OUTPUT"
+          git switch -c "$BRANCH"
+
+      - name: Merge upstream without overwriting custom changes
+        id: merge
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge --no-edit --no-ff --allow-unrelated-histories upstream/main; then
+            echo "merged=true" >> "$GITHUB_OUTPUT"
+          else
+            git merge --abort || true
+            echo "::error::Upstream sync has conflicts. No changes were pushed. Resolve the migration/customization conflicts before retrying."
+            exit 1
+          fi
+
+      - name: Push synchronization branch
+        if: steps.merge.outputs.merged == 'true'
+        run: git push origin "${{ steps.branch.outputs.name }}"
+
+      - name: Open or update pull request
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SYNC_BRANCH: ${{ steps.branch.outputs.name }}
+        run: |
+          if git diff --quiet origin/main...HEAD; then
+            echo "No upstream changes to propose."
+            exit 0
+          fi
+          gh pr create \
+            --base main \
+            --head "$SYNC_BRANCH" \
+            --title "chore: sync Metrolist upstream" \
+            --body "Automated upstream synchronization from https://github.com/MetrolistGroup/Metrolist.
+
+          Review branding, application ID, signing, release workflows, and project-specific changes before merging. This PR is intentionally not auto-merged."

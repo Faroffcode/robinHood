@@ -231,4 +231,6 @@ jobs:
 
           Upstream revision: `$UPSTREAM_SHA`
 
-          **Please review the Android build and release workflows before merging.** The previous app module was `:app`; upstream uses `:androidApp`. Signing credentials are not copied into source and must be checked against the new upstream workflow's expected secret names. Do not publish a release until the first signed APK is verified to update an existing RobinHood installation."
+          **Please review the Android build and release workflows before merging.** The previous app module was `:app`; upstream uses `:androidApp`. The existing `KEYSTORE_BASE64` secret is mapped into the new signing workflow. Do not publish a release until the first signed APK is verified to update an existing RobinHood installation.
+
+          AI usage: ChatGPT assisted with the migration workflow and branding adaptation."

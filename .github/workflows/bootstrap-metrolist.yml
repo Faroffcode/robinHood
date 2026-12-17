@@ -121,6 +121,23 @@ jobs:
                       1,
                   )
               path.write_text(source)
+
+          # The existing RobinHood release secret stores the keystore as base64.
+          # Map it to the input name expected by Metrolist's signing workflows.
+          for relative in (
+              ".github/workflows/ci.yml",
+              ".github/workflows/build-android.yml",
+              ".github/workflows/nightly.yml",
+              ".github/workflows/release.yml",
+          ):
+              path = Path(relative)
+              if path.exists():
+                  source = path.read_text()
+                  source = source.replace(
+                      "secrets.KEYSTORE_PATH || secrets.KEYSTORE",
+                      "secrets.KEYSTORE_PATH || secrets.KEYSTORE || secrets.KEYSTORE_BASE64",
+                  )
+                  path.write_text(source)
           PY
 
           # Keep RobinHood-facing documentation and the sync automation.

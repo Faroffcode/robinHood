@@ -28,6 +28,13 @@ jobs:
           git remote add upstream https://github.com/MetrolistGroup/Metrolist.git
           git fetch upstream main
 
+      - name: Verify initial migration is complete
+        run: |
+          if ! git merge-base HEAD upstream/main >/dev/null 2>&1; then
+            echo "::error::The initial Metrolist migration has not been merged yet. Run Bootstrap Metrolist Migration first."
+            exit 1
+          fi
+
       - name: Prepare synchronization branch
         id: branch
         shell: bash
@@ -36,17 +43,17 @@ jobs:
           echo "name=$BRANCH" >> "$GITHUB_OUTPUT"
           git switch -c "$BRANCH"
 
-      - name: Merge upstream without overwriting custom changes
+      - name: Merge upstream
         id: merge
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git merge --no-edit --no-ff --allow-unrelated-histories upstream/main; then
+          if git merge --no-edit --no-ff upstream/main; then
             echo "merged=true" >> "$GITHUB_OUTPUT"
           else
             git merge --abort || true
-            echo "::error::Upstream sync has conflicts. No changes were pushed. Resolve the migration/customization conflicts before retrying."
+            echo "::error::Upstream sync has conflicts. No changes were pushed. Resolve the conflicts before retrying."
             exit 1
           fi
 
@@ -54,7 +61,7 @@ jobs:
         if: steps.merge.outputs.merged == 'true'
         run: git push origin "${{ steps.branch.outputs.name }}"
 
-      - name: Open or update pull request
+      - name: Open pull request
         if: steps.merge.outputs.merged == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,6 +75,4 @@ jobs:
             --base main \
             --head "$SYNC_BRANCH" \
             --title "chore: sync Metrolist upstream" \
-            --body "Automated upstream synchronization from https://github.com/MetrolistGroup/Metrolist.
-
-          Review branding, application ID, signing, release workflows, and project-specific changes before merging. This PR is intentionally not auto-merged."
+            --body "Automated update from https://github.com/MetrolistGroup/Metrolist. Review the RobinHood app identity, branding, application ID, signing, and release configuration before merging. This PR is not auto-merged."

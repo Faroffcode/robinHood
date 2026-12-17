@@ -85,12 +85,44 @@ jobs:
           source = source.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/robinhood_logo"', 1)
           source = source.replace('android:roundIcon="@mipmap/ic_launcher"', 'android:roundIcon="@mipmap/robinhood_logo"', 1)
           manifest.write_text(source)
+
+          # Point the in-app updater at RobinHood releases, not the upstream app's releases.
+          for relative in (
+              "shared/src/commonMain/kotlin/com/metrolist/shared/update/LatestRelease.kt",
+              "androidApp/src/main/kotlin/com/metrolist/android/update/AppUpdateManager.kt",
+          ):
+              path = Path(relative)
+              source = path.read_text().replace(
+                  "MetrolistGroup/Metrolist",
+                  "Faroffcode/robinHood",
+              )
+              if relative.endswith("AppUpdateManager.kt"):
+                  source = source.replace(
+                      'private const val CACHE_SOURCE = "github-releases-metrolist-v1"',
+                      'private const val CACHE_SOURCE = "github-releases-robinhood-v1"',
+                  )
+                  source = source.replace(
+                      '        "Metrolist.apk",',
+                      '        "RobinHood.apk",\n        "Metrolist.apk",',
+                      1,
+                  )
+              path.write_text(source)
           PY
 
           # Keep RobinHood-facing documentation and the sync automation.
           cp /tmp/robinhood-brand/README.md README.md
           cp /tmp/robinhood-brand/upstream-sync.yml .github/workflows/upstream-sync.yml
-          cp /tmp/robinhood-brand/UPSTREAM_SYNC.md UPSTREAM_SYNC.md
+          cat > UPSTREAM_SYNC.md <<'EOF'
+          # Metrolist upstream synchronization
+
+          RobinHood uses https://github.com/MetrolistGroup/Metrolist as its code upstream.
+
+          - The initial migration is represented by a two-parent merge commit.
+          - `.github/workflows/upstream-sync.yml` checks upstream daily and can be run manually.
+          - Updates are proposed as pull requests; they are never auto-merged.
+          - Conflicts stop synchronization rather than overwriting RobinHood changes.
+          - Keep the RobinHood application ID, display name, launcher icon, updater repository URL, and signing configuration intact.
+          EOF
 
           # Remove Metrolist's own app branding from the README and describe the downstream relationship.
           cat > README.md <<'EOF'
